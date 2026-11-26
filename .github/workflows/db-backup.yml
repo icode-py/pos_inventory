@@ -1,0 +1,56 @@
+# Nightly backup of the live database.
+# The repo is public, so the dump is encrypted before it is stored; only someone
+# with BACKUP_PASSPHRASE can open it.
+#
+# Needs two repo secrets (Settings > Secrets and variables > Actions):
+#   DATABASE_URL       - Render's *External* Database URL
+#   BACKUP_PASSPHRASE  - a long random passphrase; keep a copy somewhere safe
+name: Database backup
+
+on:
+  schedule:
+    - cron: "0 1 * * *"   # 01:00 UTC = 02:00 in Lagos, every night
+  workflow_dispatch:        # "Run workflow" button for a backup on demand
+
+permissions:
+  contents: read
+
+jobs:
+  backup:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Install pg_dump 18 (can dump any older server)
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq postgresql-common
+          sudo /usr/share/postgresql-common/pgdg/apt.postgresql.org.sh -y
+          sudo apt-get install -y -qq postgresql-client-18
+
+      - name: Dump and encrypt
+        env:
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+          BACKUP_PASSPHRASE: ${{ secrets.BACKUP_PASSPHRASE }}
+        run: |
+          set -euo pipefail
+          if [ -z "$DATABASE_URL" ] || [ -z "$BACKUP_PASSPHRASE" ]; then
+            echo "::error::DATABASE_URL or BACKUP_PASSPHRASE secret is missing"; exit 1
+          fi
+          stamp=$(date -u +%Y-%m-%d_%H%M)
+          echo "STAMP=$stamp" >> "$GITHUB_ENV"
+          /usr/lib/postgresql/18/bin/pg_dump "$DATABASE_URL" --format=custom --no-owner --no-privileges -f db.dump
+          # A dump this small means something went wrong; fail so GitHub emails you
+          size=$(stat -c%s db.dump)
+          echo "Dump size: $size bytes"
+          if [ "$size" -lt 10000 ]; then echo "::error::Dump is suspiciously small"; exit 1; fi
+          gpg --batch --yes --pinentry-mode loopback --passphrase "$BACKUP_PASSPHRASE" \
+              --symmetric --cipher-algo AES256 -o "pos-db-$stamp.dump.gpg" db.dump
+          shred -u db.dump
+
+      - name: Store backup (kept 30 days)
+        uses: actions/upload-artifact@v4
+        with:
+          name: pos-db-${{ env.STAMP }}
+          path: pos-db-*.dump.gpg
+          retention-days: 30
+          if-no-files-found: error

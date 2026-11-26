@@ -56,3 +56,7 @@ setup.md
 node_modules/
 .python-version.bak
 _archive/misc/nul.txt
+
+# Database backups
+*.dump
+*.dump.gpg
