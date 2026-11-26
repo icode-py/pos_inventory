@@ -240,4 +240,4 @@ Proprietary. All rights reserved. This software is provided to clients under a c
 
 ---
 
-*Built by [Your Name / Company] · Contact: joanokereke7@gmail.com*
+*Built by [OKEREKE CHIMA EMMANUEL] · Contact:stinoemmanuel6@gmail.com*
